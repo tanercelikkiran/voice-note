@@ -2075,11 +2075,16 @@ name = "voice-note"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "confy",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "voice-note-app",
+ "voice-note-audio",
+ "voice-note-core",
+ "voice-note-storage",
 ]
 
 [[package]]

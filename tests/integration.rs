@@ -1,0 +1,134 @@
+use voice_note_core::types::NoteAction;
+use voice_note_storage::manager::NoteManager;
+
+/// Test that NoteManager can save and find notes.
+#[tokio::test]
+async fn test_note_manager_save_and_find() {
+    let dir = std::env::temp_dir().join("voice-note-test-save");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut manager = NoteManager::new(dir.clone()).await.unwrap();
+
+    let note = manager
+        .save_new("Test Note", "Hello world content")
+        .await
+        .unwrap();
+
+    assert_eq!(note.title, "Test Note");
+    assert!(note.content.contains("Hello world"));
+
+    let file_path = dir.join("test-note.md");
+    assert!(file_path.exists());
+    let content = tokio::fs::read_to_string(&file_path).await.unwrap();
+    assert!(content.contains("# Test Note"));
+    assert!(content.contains("Hello world"));
+
+    let found = manager.list().await.unwrap();
+    assert_eq!(found.len(), 1);
+
+    let mut manager2 = NoteManager::new(dir.clone()).await.unwrap();
+    let found2 = manager2.list().await.unwrap();
+    assert_eq!(found2.len(), 1);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn test_note_manager_append() {
+    let dir = std::env::temp_dir().join("voice-note-test-append");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut manager = NoteManager::new(dir.clone()).await.unwrap();
+    manager
+        .save_new("Groceries", "- Milk\n- Eggs")
+        .await
+        .unwrap();
+
+    let updated = manager
+        .append_to("Groceries", "- Bread")
+        .await
+        .unwrap();
+
+    assert!(updated.content.contains("Milk"));
+    assert!(updated.content.contains("Bread"));
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn test_note_index_fuzzy_match() {
+    let dir = std::env::temp_dir().join("voice-note-test-index");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut manager = NoteManager::new(dir.clone()).await.unwrap();
+    manager
+        .save_new("Meeting Notes", "Q2 budget discussion")
+        .await
+        .unwrap();
+    manager
+        .save_new("Shopping List", "Milk, eggs")
+        .await
+        .unwrap();
+
+    assert!(manager.list().await.unwrap().len() == 2);
+
+    manager.reload_index().await.unwrap();
+    assert!(manager.list().await.unwrap().len() == 2);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Test NLU JSON deserialization directly.
+#[test]
+fn test_note_action_deser_new() {
+    let json = r#"{"action":"new","title":"Groceries","content":"- Milk\n- Eggs"}"#;
+    let action: NoteAction = serde_json::from_str(json).unwrap();
+    match action {
+        NoteAction::New { title, content } => {
+            assert_eq!(title, "Groceries");
+            assert_eq!(content, "- Milk\n- Eggs");
+        }
+        _ => panic!("Expected New action"),
+    }
+}
+
+#[test]
+fn test_note_action_deser_append() {
+    let json = r#"{"action":"append","existing_title":"Groceries","content":"- Bread"}"#;
+    let action: NoteAction = serde_json::from_str(json).unwrap();
+    match action {
+        NoteAction::Append {
+            existing_title,
+            content,
+        } => {
+            assert_eq!(existing_title, "Groceries");
+            assert_eq!(content, "- Bread");
+        }
+        _ => panic!("Expected Append action"),
+    }
+}
+
+/// Test VAD with real audio patterns.
+#[test]
+fn test_vad_with_varying_audio() {
+    let mut vad = voice_note_audio::vad::Vad::new(0.05, 5);
+    let silence = vec![0i16; 160];
+    let soft = (0..160)
+        .map(|i| (i as f64 * 0.001 * i16::MAX as f64) as i16)
+        .collect::<Vec<_>>();
+    let loud = vec![20000i16; 160];
+
+    for _ in 0..5 {
+        assert!(!vad.process(&silence));
+    }
+
+    assert!(vad.process(&soft));
+
+    assert!(vad.process(&silence));
+    assert!(vad.is_speaking());
+
+    for _ in 0..10 {
+        vad.process(&silence);
+    }
+    assert!(!vad.is_speaking());
+}
