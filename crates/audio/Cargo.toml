@@ -4,3 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+voice-note-core = { path = "../core" }
+tokio.workspace = true
+tracing.workspace = true
+cpal.workspace = true
+anyhow.workspace = true
