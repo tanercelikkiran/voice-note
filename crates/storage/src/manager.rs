@@ -37,7 +37,8 @@ impl NoteManager {
         };
 
         let filename = sanitize_filename(title);
-        let path = self.notes_dir.join(format!("{}.md", filename));
+        let id_prefix = &note.id.to_string()[..8];
+        let path = self.notes_dir.join(format!("{}-{}.md", filename, id_prefix));
 
         let file_content = format!("# {}\n\n{}\n", title, content);
         let mut file = fs::File::create(&path).await?;
@@ -61,7 +62,8 @@ impl NoteManager {
             .clone();
 
         let filename = sanitize_filename(&existing.title);
-        let path = self.notes_dir.join(format!("{}.md", filename));
+        let id_prefix = &existing.id.to_string()[..8];
+        let path = self.notes_dir.join(format!("{}-{}.md", filename, id_prefix));
 
         if !path.exists() {
             anyhow::bail!("Note file not found: {}", path.display());

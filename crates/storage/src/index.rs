@@ -76,16 +76,28 @@ impl NoteIndex {
             return Some(note);
         }
 
-        // Prefix match.
-        for (key, note) in &self.notes {
-            if key.starts_with(&q) {
+        // Prefix match — collect all, return most recently updated.
+        {
+            let mut candidates: Vec<&Note> = self
+                .notes
+                .values()
+                .filter(|n| n.title.to_lowercase().starts_with(&q))
+                .collect();
+            candidates.sort_by_key(|n| n.updated_at);
+            if let Some(note) = candidates.pop() {
                 return Some(note);
             }
         }
 
-        // Contains match (least preferred).
-        for (key, note) in &self.notes {
-            if key.contains(&q) {
+        // Contains match (least preferred) — same deterministic ordering.
+        {
+            let mut candidates: Vec<&Note> = self
+                .notes
+                .values()
+                .filter(|n| n.title.to_lowercase().contains(&q))
+                .collect();
+            candidates.sort_by_key(|n| n.updated_at);
+            if let Some(note) = candidates.pop() {
                 return Some(note);
             }
         }

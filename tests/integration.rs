@@ -17,16 +17,17 @@ async fn test_note_manager_save_and_find() {
     assert_eq!(note.title, "Test Note");
     assert!(note.content.contains("Hello world"));
 
-    let file_path = dir.join("test-note.md");
-    assert!(file_path.exists());
-    let content = tokio::fs::read_to_string(&file_path).await.unwrap();
+    // File is stored with UUID suffix, e.g. test-note-a1b2c3d4.md
+    let mut entries = tokio::fs::read_dir(&dir).await.unwrap();
+    let entry = entries.next_entry().await.unwrap().unwrap();
+    let content = tokio::fs::read_to_string(entry.path()).await.unwrap();
     assert!(content.contains("# Test Note"));
     assert!(content.contains("Hello world"));
 
     let found = manager.list().await.unwrap();
     assert_eq!(found.len(), 1);
 
-    let mut manager2 = NoteManager::new(dir.clone()).await.unwrap();
+    let manager2 = NoteManager::new(dir.clone()).await.unwrap();
     let found2 = manager2.list().await.unwrap();
     assert_eq!(found2.len(), 1);
 
@@ -116,7 +117,7 @@ fn test_vad_with_varying_audio() {
     let soft = (0..160)
         .map(|i| (i as f64 * 0.001 * i16::MAX as f64) as i16)
         .collect::<Vec<_>>();
-    let loud = vec![20000i16; 160];
+    let _loud = vec![20000i16; 160];
 
     for _ in 0..5 {
         assert!(!vad.process(&silence));

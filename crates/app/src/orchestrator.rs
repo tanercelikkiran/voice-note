@@ -56,7 +56,8 @@ impl Orchestrator {
         let mut wake_detector = WakeWordDetector::new(sample_rate);
         let mut recording_buffer: Vec<i16> = Vec::new();
         let mut silence_counter: usize = 0;
-        let silence_threshold = self.config.silence_timeout_secs as usize;
+        // 100ms chunks at default config (1600 samples / 16000 Hz = 0.1s)
+        let silence_threshold = (self.config.silence_timeout_secs * 10.0) as usize;
 
         self.set_state(AppState::Listening);
 

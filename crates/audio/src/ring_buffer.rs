@@ -1,4 +1,3 @@
-use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Lock-free SPSC ring buffer for audio samples.
@@ -6,15 +5,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 ///
 /// # Safety
 /// Only one producer and one consumer may access the buffer concurrently.
-/// The Vec allocation is stable (never resized after construction).
-/// All element access uses raw pointers to avoid aliased references.
+/// The backing allocation is never resized after construction.
+/// All element access uses raw pointers cached at construction time,
+/// avoiding any reference creation that could violate Stacked Borrows.
 pub struct RingBuffer {
-    buf: UnsafeCell<Vec<i16>>,
+    /// Owns the backing allocation. Never accessed after construction.
+    _buf: Vec<i16>,
+    /// Raw pointer to the backing store, cached at construction.
+    /// This pointer is stable because the Vec is never resized or dropped
+    /// while the pointer is in use.
+    data_ptr: *mut i16,
     capacity: usize,
     write_pos: AtomicUsize,
     read_pos: AtomicUsize,
 }
 
+// SAFETY: data_ptr is only used with atomic position coordination.
+// Only one writer and one reader may exist at a time (SPSC).
 unsafe impl Send for RingBuffer {}
 unsafe impl Sync for RingBuffer {}
 
@@ -23,8 +30,11 @@ impl RingBuffer {
     /// Capacity is rounded up to the next power of two.
     pub fn new(capacity: usize) -> Self {
         let capacity = capacity.next_power_of_two();
+        let mut buf = vec![0i16; capacity];
+        let data_ptr = buf.as_mut_ptr();
         Self {
-            buf: UnsafeCell::new(vec![0i16; capacity]),
+            _buf: buf,
+            data_ptr,
             capacity,
             write_pos: AtomicUsize::new(0),
             read_pos: AtomicUsize::new(0),
@@ -40,13 +50,9 @@ impl RingBuffer {
         let available = self.capacity - (write - read);
         let to_write = samples.len().min(available);
 
-        // SAFETY: get raw pointer to backing store. The Vec is never resized
-        // after construction, so this pointer is stable. We never create a
-        // reference to the Vec, only ptr to elements.
-        let ptr = unsafe { (*self.buf.get()).as_mut_ptr() };
         for (i, sample) in samples[..to_write].iter().enumerate() {
             let idx = (write + i) & mask;
-            unsafe { ptr.add(idx).write(*sample); }
+            unsafe { self.data_ptr.add(idx).write(*sample); }
         }
 
         self.write_pos.store(write + to_write, Ordering::Release);
@@ -61,12 +67,10 @@ impl RingBuffer {
         let available = write - read;
         let to_read = dst.len().min(available);
 
-        // SAFETY: same reasoning as write() — pointer is stable, no Vec ref.
-        let ptr = unsafe { (*self.buf.get()).as_ptr() };
         for (i, slot) in dst[..to_read].iter_mut().enumerate() {
             let idx = (read + i) & mask;
             unsafe {
-                *slot = ptr.add(idx).read();
+                *slot = self.data_ptr.add(idx).read();
             }
         }
 

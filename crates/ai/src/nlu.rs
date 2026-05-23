@@ -101,8 +101,10 @@ Return ONLY the JSON object, no other text."#;
 
         // Claude may wrap JSON in ```json fences — strip them.
         let json_str = text
+            .trim()
             .strip_prefix("```json")
-            .and_then(|s| s.strip_suffix("```"))
+            .or_else(|| text.trim().strip_prefix("```"))
+            .map(|s| s.strip_suffix("```").unwrap_or(s))
             .map(|s| s.trim())
             .unwrap_or(&text);
 
