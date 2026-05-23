@@ -3,6 +3,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Lock-free SPSC ring buffer for audio samples.
 /// Producer writes from audio callback thread; consumer reads from async task.
+///
+/// # Safety
+/// Only one producer and one consumer may access the buffer concurrently.
+/// The Vec allocation is stable (never resized after construction).
+/// All element access uses raw pointers to avoid aliased references.
 pub struct RingBuffer {
     buf: UnsafeCell<Vec<i16>>,
     capacity: usize,
@@ -35,8 +40,10 @@ impl RingBuffer {
         let available = self.capacity - (write - read);
         let to_write = samples.len().min(available);
 
-        let buf = unsafe { &mut *self.buf.get() };
-        let ptr = buf.as_mut_ptr();
+        // SAFETY: get raw pointer to backing store. The Vec is never resized
+        // after construction, so this pointer is stable. We never create a
+        // reference to the Vec, only ptr to elements.
+        let ptr = unsafe { (*self.buf.get()).as_mut_ptr() };
         for (i, sample) in samples[..to_write].iter().enumerate() {
             let idx = (write + i) & mask;
             unsafe { ptr.add(idx).write(*sample); }
@@ -54,11 +61,12 @@ impl RingBuffer {
         let available = write - read;
         let to_read = dst.len().min(available);
 
-        let buf = unsafe { &*self.buf.get() };
+        // SAFETY: same reasoning as write() — pointer is stable, no Vec ref.
+        let ptr = unsafe { (*self.buf.get()).as_ptr() };
         for (i, slot) in dst[..to_read].iter_mut().enumerate() {
             let idx = (read + i) & mask;
             unsafe {
-                *slot = buf.as_ptr().add(idx).read();
+                *slot = ptr.add(idx).read();
             }
         }
 
