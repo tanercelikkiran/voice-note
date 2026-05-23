@@ -1,0 +1,6 @@
+[package]
+name = "voice-note-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
