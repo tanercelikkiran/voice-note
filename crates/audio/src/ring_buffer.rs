@@ -1,13 +1,17 @@
+use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Lock-free SPSC ring buffer for audio samples.
 /// Producer writes from audio callback thread; consumer reads from async task.
 pub struct RingBuffer {
-    buf: Vec<i16>,
+    buf: UnsafeCell<Vec<i16>>,
     capacity: usize,
     write_pos: AtomicUsize,
     read_pos: AtomicUsize,
 }
+
+unsafe impl Send for RingBuffer {}
+unsafe impl Sync for RingBuffer {}
 
 impl RingBuffer {
     /// Create a new ring buffer that holds `capacity` samples.
@@ -15,7 +19,7 @@ impl RingBuffer {
     pub fn new(capacity: usize) -> Self {
         let capacity = capacity.next_power_of_two();
         Self {
-            buf: vec![0i16; capacity],
+            buf: UnsafeCell::new(vec![0i16; capacity]),
             capacity,
             write_pos: AtomicUsize::new(0),
             read_pos: AtomicUsize::new(0),
@@ -31,7 +35,8 @@ impl RingBuffer {
         let available = self.capacity - (write - read);
         let to_write = samples.len().min(available);
 
-        let ptr = self.buf.as_ptr() as *mut i16;
+        let buf = unsafe { &mut *self.buf.get() };
+        let ptr = buf.as_mut_ptr();
         for (i, sample) in samples[..to_write].iter().enumerate() {
             let idx = (write + i) & mask;
             unsafe { ptr.add(idx).write(*sample); }
@@ -49,10 +54,11 @@ impl RingBuffer {
         let available = write - read;
         let to_read = dst.len().min(available);
 
+        let buf = unsafe { &*self.buf.get() };
         for (i, slot) in dst[..to_read].iter_mut().enumerate() {
             let idx = (read + i) & mask;
             unsafe {
-                *slot = self.buf.as_ptr().add(idx).read();
+                *slot = buf.as_ptr().add(idx).read();
             }
         }
 
