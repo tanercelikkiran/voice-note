@@ -4,3 +4,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+voice-note-core = { path = "../core" }
+voice-note-audio = { path = "../audio" }
+voice-note-ai = { path = "../ai" }
+voice-note-storage = { path = "../storage" }
+tokio.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+serde.workspace = true
+dirs.workspace = true
+confy.workspace = true
