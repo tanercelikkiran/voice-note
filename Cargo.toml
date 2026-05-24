@@ -12,6 +12,7 @@ tracing-subscriber.workspace = true
 confy.workspace = true
 
 [dev-dependencies]
+voice-note-ai = { path = "crates/ai" }
 voice-note-audio = { path = "crates/audio" }
 voice-note-storage = { path = "crates/storage" }
 voice-note-core = { path = "crates/core" }

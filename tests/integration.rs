@@ -133,3 +133,63 @@ fn test_vad_with_varying_audio() {
     }
     assert!(!vad.is_speaking());
 }
+
+// --- Offline NLU tests (no model needed) ---
+
+/// Test rule-based parser: new note.
+#[test]
+fn test_rule_parser_new_note() {
+    let action = voice_note_ai::nlu::parse_rules_for_test("note: shopping - milk, eggs").unwrap();
+    match action {
+        voice_note_core::types::NoteAction::New { title, content } => {
+            assert_eq!(title, "shopping");
+            assert!(content.contains("milk"));
+            assert!(content.contains("eggs"));
+        }
+        _ => panic!("Expected New"),
+    }
+}
+
+/// Test rule-based parser: append.
+#[test]
+fn test_rule_parser_append() {
+    let action =
+        voice_note_ai::nlu::parse_rules_for_test("note: add to shopping - bread").unwrap();
+    match action {
+        voice_note_core::types::NoteAction::Append {
+            existing_title,
+            content,
+        } => {
+            assert_eq!(existing_title, "shopping");
+            assert!(content.contains("bread"));
+        }
+        _ => panic!("Expected Append"),
+    }
+}
+
+/// Test rule-based parser: no match for random text.
+#[test]
+fn test_rule_parser_no_match() {
+    assert!(voice_note_ai::nlu::parse_rules_for_test("random gibberish blah").is_none());
+}
+
+/// Test FunctionGemma prompt contains transcript and function definitions.
+#[test]
+fn test_functiongemma_prompt_contains_transcript() {
+    let prompt = voice_note_ai::nlu::build_prompt_for_test("buy milk");
+    assert!(prompt.contains("buy milk"));
+    assert!(prompt.contains("voice note parser"));
+    assert!(prompt.contains("new_note"));
+    assert!(prompt.contains("append_to_note"));
+}
+
+/// Test JSON extraction from model output.
+#[test]
+fn test_functiongemma_json_extraction() {
+    let raw = "some text {\"action\":\"new\",\"title\":\"X\",\"content\":\"Y\"} more text";
+    let json = voice_note_ai::nlu::extract_json_for_test(raw).unwrap();
+    assert_eq!(
+        json,
+        "{\"action\":\"new\",\"title\":\"X\",\"content\":\"Y\"}"
+    );
+}
