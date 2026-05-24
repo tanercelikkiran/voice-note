@@ -10,3 +10,4 @@ llama_cpp_rs.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+serde_json.workspace = true
