@@ -5,10 +5,8 @@ edition.workspace = true
 
 [dependencies]
 voice-note-core = { path = "../core" }
-reqwest.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+whisper-rs.workspace = true
+llama_cpp_rs.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
-base64 = "0.22"
