@@ -17,8 +17,8 @@ pub struct Orchestrator {
     state: AppState,
     capturer: CpalCapturer,
     vad: Vad,
-    stt: SttClient,
-    nlu: NluClient,
+    stt: Arc<SttClient>,
+    nlu: Arc<NluClient>,
     storage: Arc<Mutex<NoteManager>>,
 }
 
@@ -32,8 +32,27 @@ impl Orchestrator {
         })?;
 
         let vad = Vad::new(config.vad_threshold, config.silence_frames);
-        let stt = SttClient::new(config.deepgram_api_key.clone());
-        let nlu = NluClient::new(config.anthropic_api_key.clone());
+
+        let stt = SttClient::new(
+            config
+                .whisper_model_path
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("Invalid whisper model path"))?,
+        )?;
+
+        let gemma_path = if config.use_local_nlu {
+            config.gemma_model_path.as_ref().and_then(|p| p.to_str())
+        } else {
+            None
+        };
+        let nlu = NluClient::new(gemma_path);
+        if !nlu.is_available() && config.use_local_nlu {
+            tracing::warn!(
+                "FunctionGemma not available — using rule-based parser only. \
+                 Set use_local_nlu=false in config to suppress this warning."
+            );
+        }
+
         let storage = NoteManager::new(config.notes_dir.clone()).await?;
 
         Ok(Self {
@@ -41,8 +60,8 @@ impl Orchestrator {
             state: AppState::Idle,
             capturer,
             vad,
-            stt,
-            nlu,
+            stt: Arc::new(stt),
+            nlu: Arc::new(nlu),
             storage: Arc::new(Mutex::new(storage)),
         })
     }
@@ -79,14 +98,21 @@ impl Orchestrator {
 
                         if wake_detector.is_ready() {
                             self.set_state(AppState::Processing);
-                            let (audio, rate) = wake_detector.take_audio();
+                            let (audio, _rate) = wake_detector.take_audio();
 
-                            match self.stt.transcribe(&audio, rate).await {
-                                Ok(transcript) => {
+                            // Whisper is CPU-bound — run in spawn_blocking.
+                            let audio_for_stt = audio.clone();
+                            let stt = Arc::clone(&self.stt);
+                            match tokio::task::spawn_blocking(move || {
+                                stt.transcribe(&audio_for_stt)
+                            })
+                            .await
+                            {
+                                Ok(Ok(transcript)) => {
                                     match wake_detector.check_transcript(&transcript) {
                                         WakeWordResult::Detected => {
                                             info!("Wake word 'note' detected");
-                                            recording_buffer = audio.clone();
+                                            recording_buffer = audio;
                                             silence_counter = 0;
                                             self.set_state(AppState::Recording);
                                         }
@@ -96,8 +122,13 @@ impl Orchestrator {
                                         }
                                     }
                                 }
-                                Err(e) => {
+                                Ok(Err(e)) => {
                                     error!("STT error during wake word check: {}", e);
+                                    wake_detector.reset();
+                                    self.set_state(AppState::Listening);
+                                }
+                                Err(join_err) => {
+                                    error!("STT spawn_blocking panic: {}", join_err);
                                     wake_detector.reset();
                                     self.set_state(AppState::Listening);
                                 }
@@ -157,17 +188,24 @@ impl Orchestrator {
 
     /// Process a full utterance: STT → NLU → storage.
     async fn process_utterance(&mut self, audio: &[i16]) -> anyhow::Result<()> {
-        let transcript = self
-            .stt
-            .transcribe(audio, self.config.sample_rate)
-            .await?;
+        let audio_clone = audio.to_vec();
+        let stt = Arc::clone(&self.stt);
+        let transcript = tokio::task::spawn_blocking(move || {
+            stt.transcribe(&audio_clone)
+        })
+        .await??;
 
         if transcript.trim().is_empty() {
             info!("Empty transcript, skipping");
             return Ok(());
         }
 
-        let action = self.nlu.parse(&transcript).await?;
+        let transcript_clone = transcript.clone();
+        let nlu = Arc::clone(&self.nlu);
+        let action = tokio::task::spawn_blocking(move || {
+            nlu.parse(&transcript_clone)
+        })
+        .await??;
 
         self.set_state(AppState::Saving);
         {

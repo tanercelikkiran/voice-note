@@ -4,10 +4,12 @@ use std::path::PathBuf;
 /// Application configuration, loaded from disk via confy.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AppConfig {
-    /// Deepgram API key.
-    pub deepgram_api_key: String,
-    /// Anthropic API key.
-    pub anthropic_api_key: String,
+    /// Path to whisper GGML model (e.g., ggml-tiny.en.bin, ~75MB).
+    pub whisper_model_path: PathBuf,
+    /// Path to FunctionGemma GGUF model (~170MB Q4_K_M). Optional — if absent, use rules only.
+    pub gemma_model_path: Option<PathBuf>,
+    /// Whether to use local NLU model. If false, rule-based parser only.
+    pub use_local_nlu: bool,
     /// Directory where notes are stored.
     pub notes_dir: PathBuf,
     /// RMS energy threshold for VAD (0.0 - 1.0).
@@ -26,12 +28,17 @@ impl Default for AppConfig {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("voice-notes");
 
+        let data_dir = dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("voice-note");
+
         Self {
-            deepgram_api_key: String::new(),
-            anthropic_api_key: String::new(),
+            whisper_model_path: data_dir.join("ggml-tiny.en.bin"),
+            gemma_model_path: Some(data_dir.join("functiongemma-270m-Q4_K_M.gguf")),
+            use_local_nlu: true,
             notes_dir,
             vad_threshold: 0.02,
-            silence_frames: 15,       // ~300ms at 20ms frames
+            silence_frames: 15,
             silence_timeout_secs: 1.5,
             sample_rate: 16000,
         }

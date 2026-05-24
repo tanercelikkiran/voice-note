@@ -17,24 +17,45 @@ async fn main() -> anyhow::Result<()> {
 
     // Load configuration.
     let config = AppConfig::load().map_err(|e| {
-        eprintln!(
-            "Failed to load config. Set DEEPGRAM_API_KEY and ANTHROPIC_API_KEY in config.\n\
-             Config file location: {}\n\
-             Error: {}",
-            confy::get_configuration_file_path("voice-note", "config")
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|_| "unknown".into()),
-            e
-        );
+        eprintln!("Config error: {}", e);
         e
     })?;
 
-    // Validate API keys.
-    if config.deepgram_api_key.is_empty() {
-        anyhow::bail!("DEEPGRAM_API_KEY is not set in config");
+    // Check whisper model (required).
+    if !config.whisper_model_path.exists() {
+        eprintln!(
+            "Whisper model not found: {}\n\
+             Download: curl -L https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin \
+             -o \"{}\"",
+            config.whisper_model_path.display(),
+            config.whisper_model_path.display(),
+        );
+        anyhow::bail!("Whisper model not found");
     }
-    if config.anthropic_api_key.is_empty() {
-        anyhow::bail!("ANTHROPIC_API_KEY is not set in config");
+
+    // Check FunctionGemma model (optional — rule-based fallback works without it).
+    if config.use_local_nlu {
+        if let Some(ref path) = config.gemma_model_path {
+            if !path.exists() {
+                tracing::warn!(
+                    "FunctionGemma model not found at {}. Rule-based parser will be used instead.\n\
+                     Download Q4_K_M GGUF:\n  \
+                     curl -L https://huggingface.co/unsloth/functiongemma-270m-it-GGUF/resolve/main/functiongemma-270m-it-Q4_K_M.gguf \
+                     -o \"{}\"\n\
+                     Or set use_local_nlu=false in config to suppress this warning.",
+                    path.display(),
+                    path.display(),
+                );
+            }
+        }
+    }
+
+    info!("Loading models...");
+    info!("  Whisper: ~75MB (always loaded)");
+    if config.use_local_nlu {
+        info!("  FunctionGemma: ~170MB (optional, fallback to rules if absent)");
+    } else {
+        info!("  NLU: rule-based parser only (use_local_nlu=false)");
     }
 
     // Create and run orchestrator.
@@ -43,8 +64,6 @@ async fn main() -> anyhow::Result<()> {
     info!("Voice Note is listening. Say 'note' to create a note. Press Ctrl+C to exit.");
 
     // Run orchestrator alongside Ctrl+C signal handling.
-    // orchestrator.run() is not Send (CpalCapturer holds raw pointers),
-    // so we use tokio::select! instead of tokio::spawn.
     tokio::select! {
         result = orchestrator.run() => {
             if let Err(e) = result {
@@ -57,8 +76,6 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    info!("Shutting down...");
     info!("Voice Note stopped.");
-
     Ok(())
 }
