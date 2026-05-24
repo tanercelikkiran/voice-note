@@ -30,19 +30,29 @@ Return ONLY a JSON object with \"action\", and the relevant fields. Never return
 /// Try to parse transcript with simple pattern matching.
 /// Returns None if no pattern matches (caller should fall through to FunctionGemma).
 fn parse_with_rules(transcript: &str) -> Option<NoteAction> {
-    let text = transcript.trim().to_lowercase();
+    let text = transcript.trim();
+    let lower = text.to_lowercase();
 
-    let had_prefix = text.starts_with("note:") || text.starts_with("note");
-    let body = text
-        .strip_prefix("note:")
-        .or_else(|| text.strip_prefix("note"))
-        .unwrap_or(&text)
-        .trim();
+    // Check for "note:" or "note " prefix using lowered text.
+    // Strip from original text to preserve casing.
+    let had_prefix = lower.starts_with("note:") || lower.starts_with("note ");
+    let body = if lower.starts_with("note: ") {
+        &text[6..]
+    } else if lower.starts_with("note:") {
+        &text[5..]
+    } else if lower.starts_with("note ") {
+        &text[5..]
+    } else {
+        text
+    };
+    let body = body.trim();
+    let body_lower = body.to_lowercase();
 
     // "add to <title> - <content>" or "append to <title> - <content>"
     let append_patterns = ["add to ", "append to ", "update ", "add more to "];
     for pattern in &append_patterns {
-        if let Some(rest) = body.strip_prefix(pattern) {
+        if body_lower.starts_with(pattern) {
+            let rest = &body[pattern.len()..];
             let parts: Vec<&str> = rest.splitn(2, " - ").collect();
             let existing_title = parts[0].trim().to_string();
             let content = parts
@@ -63,8 +73,8 @@ fn parse_with_rules(transcript: &str) -> Option<NoteAction> {
     let mut effective_body = body;
     let mut had_new_pattern = false;
     for pattern in &new_patterns {
-        if let Some(rest) = body.strip_prefix(pattern) {
-            effective_body = rest;
+        if body_lower.starts_with(pattern) {
+            effective_body = &body[pattern.len()..];
             had_new_pattern = true;
             break;
         }
@@ -272,8 +282,35 @@ fn is_json_complete(s: &str) -> bool {
 /// Extract JSON object from model output.
 fn extract_json(text: &str) -> anyhow::Result<&str> {
     let start = text.find('{').context("No JSON object found in response")?;
-    let end = text.rfind('}').context("Incomplete JSON in response")?;
-    Ok(&text[start..=end])
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (i, c) in text[start..].char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' && in_string {
+            escaped = true;
+            continue;
+        }
+        if c == '"' {
+            in_string = !in_string;
+            continue;
+        }
+        if in_string {
+            continue;
+        }
+        if c == '{' {
+            depth += 1;
+        } else if c == '}' {
+            depth -= 1;
+            if depth == 0 {
+                return Ok(&text[start..=start + i]);
+            }
+        }
+    }
+    anyhow::bail!("Incomplete JSON — no matching closing brace")
 }
 
 /// Build the chat prompt for FunctionGemma.
