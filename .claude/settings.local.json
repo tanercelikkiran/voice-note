@@ -4,7 +4,23 @@
       "Bash(curl *)",
       "Bash(git init *)",
       "Bash(git add *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(cargo check *)",
+      "Bash(where cargo *)",
+      "Read(//c/Users/EROL_C/.cargo/bin/**)",
+      "Read(//c/Users/EROL_C/**)",
+      "Read(//d/Program Files/**)",
+      "Read(//c/Program Files/**)",
+      "Bash(cmd.exe /c \"where cargo\")",
+      "Bash(cmd.exe /c \"where rustc\")",
+      "WebFetch(domain:win.rustup.rs)",
+      "Bash(choco install *)",
+      "Bash(cd /tmp)",
+      "Bash(./rustup-init.exe -y --default-toolchain stable)",
+      "Bash(git *)",
+      "Bash(cargo test *)",
+      "Bash(command -v cargo)",
+      "Read(//c/Users/**)"
     ]
   }
 }
