@@ -1,0 +1,20 @@
+[package]
+name = "voice-note-gui"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "voice-note-gui"
+path = "src/main.rs"
+
+[dependencies]
+voice-note-storage = { path = "../storage" }
+voice-note-core = { path = "../core" }
+eframe = "0.31"
+egui = "0.31"
+tokio.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+uuid.workspace = true

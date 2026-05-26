@@ -10,6 +10,7 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 confy.workspace = true
+cpal.workspace = true
 
 [dev-dependencies]
 voice-note-ai = { path = "crates/ai" }
@@ -32,7 +33,15 @@ members = [
     "crates/ai",
     "crates/storage",
     "crates/app",
+    "crates/patches/whisper-rs-sys",
+    "crates/patches/llama_cpp_rs",
+    "crates/mobile",
+    "crates/gui",
 ]
+
+[patch.crates-io]
+whisper-rs-sys = { path = "crates/patches/whisper-rs-sys" }
+llama_cpp_rs = { path = "crates/patches/llama_cpp_rs" }
 
 [workspace.package]
 version = "0.1.0"
