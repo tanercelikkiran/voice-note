@@ -193,3 +193,31 @@ fn test_functiongemma_json_extraction() {
         "{\"action\":\"new\",\"title\":\"X\",\"content\":\"Y\"}"
     );
 }
+
+#[tokio::test]
+async fn test_note_crud_full_cycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut mgr = voice_note_storage::manager::NoteManager::new(dir.path().to_path_buf())
+        .await
+        .unwrap();
+
+    // Create
+    let note = mgr.save_new("Test Note", "Hello world").await.unwrap();
+
+    // Get by ID
+    let fetched = mgr.get_by_id(note.id).unwrap();
+    assert_eq!(fetched.title, "Test Note");
+
+    // Update
+    let updated = mgr.update(note.id, "Updated Title", "New content").await.unwrap();
+    assert_eq!(updated.title, "Updated Title");
+    assert_eq!(updated.content, "New content");
+
+    // Search (sync -- no .await!)
+    let results = mgr.search("New content");
+    assert_eq!(results.len(), 1);
+
+    // Delete
+    mgr.delete(note.id).await.unwrap();
+    assert!(mgr.get_by_id(note.id).is_none());
+}

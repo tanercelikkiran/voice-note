@@ -1,7 +1,26 @@
+use std::sync::atomic::Ordering;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 use voice_note_app::config::AppConfig;
 use voice_note_app::orchestrator::Orchestrator;
+
+/// Check that an audio input device is available.
+fn check_audio_device() -> bool {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    match cpal::default_host().default_input_device() {
+        Some(dev) => {
+            tracing::info!(
+                "Audio input device: {}",
+                dev.name().unwrap_or_else(|_| "unknown".into())
+            );
+            true
+        }
+        None => {
+            eprintln!("No audio input device detected. Connect a microphone and try again.");
+            false
+        }
+    }
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -14,6 +33,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     info!("Voice Note starting up...");
+
+    // Pre-flight: check audio device exists before loading models.
+    if !check_audio_device() {
+        anyhow::bail!("Audio device check failed. See docs/setup for platform instructions.");
+    }
 
     // Load configuration.
     let config = AppConfig::load().map_err(|e| {
@@ -63,18 +87,17 @@ async fn main() -> anyhow::Result<()> {
 
     info!("Voice Note is listening. Say 'note' to create a note. Press Ctrl+C to exit.");
 
-    // Run orchestrator alongside Ctrl+C signal handling.
-    tokio::select! {
-        result = orchestrator.run() => {
-            if let Err(e) = result {
-                tracing::error!("Orchestrator error: {}", e);
-            }
-        }
-        _ = tokio::signal::ctrl_c() => {
-            info!("Shutdown signal received");
-            orchestrator.stop();
-        }
-    }
+    // Clone running flag for external shutdown signaling.
+    let running = orchestrator.running();
+
+    // Spawn separate Ctrl+C handler.
+    tokio::spawn(async move {
+        tokio::signal::ctrl_c().await.ok();
+        info!("Shutdown signal received");
+        running.store(false, Ordering::SeqCst);
+    });
+
+    orchestrator.run().await?;
 
     info!("Voice Note stopped.");
     Ok(())

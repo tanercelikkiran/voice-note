@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 voice-note-core = { path = "../core" }
 voice-note-audio = { path = "../audio" }
-voice-note-ai = { path = "../ai" }
+voice-note-ai = { path = "../ai", default-features = false }
 voice-note-storage = { path = "../storage" }
 tokio.workspace = true
 anyhow.workspace = true
