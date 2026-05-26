@@ -129,11 +129,15 @@ impl VoiceNoteGui {
         self.edit_title.clear();
         self.edit_content.clear();
         self.error_msg.clear();
+        self.status_msg.clear();
     }
 }
 
 impl eframe::App for VoiceNoteGui {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Reload notes periodically to pick up external changes from the voice daemon.
+        self.reload_notes();
+
         // Left panel: note list + search
         egui::SidePanel::left("note_list")
             .resizable(true)
