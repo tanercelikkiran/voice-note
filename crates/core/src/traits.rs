@@ -1,5 +1,6 @@
 use async_trait::async_trait;
-use crate::types::{AppState, AudioChunk, Note, NoteAction};
+use uuid::Uuid;
+use crate::types::{AudioChunk, Note, NoteAction};
 
 /// Audio capture — platform-specific implementation.
 #[async_trait]
@@ -22,19 +23,15 @@ pub trait NluClient: Send + Sync {
     async fn parse(&self, transcript: &str) -> anyhow::Result<NoteAction>;
 }
 
-/// Note storage.
+/// Note storage -- full CRUD + search.
 #[async_trait]
 pub trait NoteStorage: Send + Sync {
     async fn save_new(&self, title: &str, content: &str) -> anyhow::Result<Note>;
     async fn append_to(&self, title: &str, content: &str) -> anyhow::Result<Note>;
+    async fn update(&self, id: Uuid, title: &str, content: &str) -> anyhow::Result<Note>;
+    async fn delete(&self, id: Uuid) -> anyhow::Result<()>;
     async fn list(&self) -> anyhow::Result<Vec<Note>>;
+    async fn get_by_id(&self, id: Uuid) -> anyhow::Result<Option<Note>>;
     async fn find_by_title(&self, title: &str) -> anyhow::Result<Option<Note>>;
-}
-
-/// Application state change callback.
-#[async_trait]
-pub trait AppStateListener: Send + Sync {
-    async fn on_state_change(&self, old: AppState, new: AppState);
-    async fn on_note_saved(&self, note: &Note);
-    async fn on_error(&self, error: &str);
+    async fn search(&self, query: &str) -> anyhow::Result<Vec<Note>>;
 }
