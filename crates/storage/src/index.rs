@@ -1,16 +1,19 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use uuid::Uuid;
 use voice_note_core::types::Note;
 
-/// In-memory index of notes keyed by lowercase title.
+/// In-memory index of notes keyed by lowercase title and UUID.
 pub struct NoteIndex {
     pub notes: HashMap<String, Note>,
+    by_id: HashMap<Uuid, String>,
 }
 
 impl NoteIndex {
     pub fn new() -> Self {
         Self {
             notes: HashMap::new(),
+            by_id: HashMap::new(),
         }
     }
 
@@ -22,7 +25,7 @@ impl NoteIndex {
             if path.extension().map_or(false, |ext| ext == "md") {
                 match self.parse_note_file(&path).await {
                     Ok(note) => {
-                        self.notes.insert(note.title.to_lowercase(), note);
+                        self.insert(note);
                     }
                     Err(e) => {
                         tracing::warn!("Skipping {}: {}", path.display(), e);
@@ -71,12 +74,10 @@ impl NoteIndex {
             return None;
         }
 
-        // Exact match.
         if let Some(note) = self.notes.get(&q) {
             return Some(note);
         }
 
-        // Prefix match — collect all, return most recently updated.
         {
             let mut candidates: Vec<&Note> = self
                 .notes
@@ -89,7 +90,6 @@ impl NoteIndex {
             }
         }
 
-        // Contains match (least preferred) — same deterministic ordering.
         {
             let mut candidates: Vec<&Note> = self
                 .notes
@@ -105,8 +105,49 @@ impl NoteIndex {
         None
     }
 
+    /// Look up a note by UUID.
+    pub fn get_by_id(&self, id: Uuid) -> Option<&Note> {
+        let key = self.by_id.get(&id)?;
+        self.notes.get(key)
+    }
+
+    /// Full-text search across title and content (case-insensitive).
+    pub fn search(&self, query: &str) -> Vec<Note> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return self.all_sorted();
+        }
+        let mut results: Vec<Note> = self
+            .notes
+            .values()
+            .filter(|n| {
+                n.title.to_lowercase().contains(&q)
+                    || n.content.to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+        results.sort_by_key(|n| n.updated_at);
+        results.reverse();
+        results
+    }
+
+    /// All notes sorted by updated_at descending.
+    pub fn all_sorted(&self) -> Vec<Note> {
+        let mut notes: Vec<Note> = self.notes.values().cloned().collect();
+        notes.sort_by_key(|n| n.updated_at);
+        notes.reverse();
+        notes
+    }
+
     pub fn insert(&mut self, note: Note) {
+        self.by_id.insert(note.id, note.title.to_lowercase());
         self.notes.insert(note.title.to_lowercase(), note);
+    }
+
+    pub fn remove(&mut self, id: Uuid) {
+        if let Some(key) = self.by_id.remove(&id) {
+            self.notes.remove(&key);
+        }
     }
 
     pub fn len(&self) -> usize {
